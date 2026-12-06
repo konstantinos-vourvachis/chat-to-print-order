@@ -1,0 +1,43 @@
+{
+  "description": "250 matte -> change to 500 -> unavailable finish -> confirm -> confirm again. Tool calls run against the real backend; only the assistant's choices and wording are recorded.",
+  "turns": [
+    {
+      "user": "Hi! I'd like 250 matte business cards, please.",
+      "steps": [
+        {"tool": "search_products", "args": {"query": "business cards"}},
+        {"tool": "validate_configuration", "args": {"product_id": "business_card", "quantity": 250, "finish": "matte", "delivery": "standard"}},
+        {"tool": "issue_quote", "args": {"product_id": "business_card", "quantity": 250, "finish": "matte", "delivery": "standard"}}
+      ],
+      "reply": "Sure. You didn't pick a delivery speed, so I assumed standard. Quote {{issue_quote.quote.id}}: {{issue_quote.quote.summary}}. Cards {{issue_quote.quote.subtotal_display}} + delivery {{issue_quote.quote.delivery_display}} = {{issue_quote.quote.total_display}}. Nothing is ordered yet. Reply 'confirm' to place it, or tell me what to change."
+    },
+    {
+      "user": "Actually, make it 500 instead.",
+      "steps": [
+        {"tool": "validate_configuration", "args": {"product_id": "business_card", "quantity": 500, "finish": "matte", "delivery": "standard"}},
+        {"tool": "issue_quote", "args": {"product_id": "business_card", "quantity": 500, "finish": "matte", "delivery": "standard"}}
+      ],
+      "reply": "Changed. Quote {{validate_configuration.invalidated_quote_ids.0}} (250 cards) is no longer valid. New quote {{issue_quote.quote.id}}: {{issue_quote.quote.summary}}. Cards {{issue_quote.quote.subtotal_display}} + delivery {{issue_quote.quote.delivery_display}} = {{issue_quote.quote.total_display}}. Reply 'confirm' to place this order."
+    },
+    {
+      "user": "Can I get them with a foil finish?",
+      "steps": [
+        {"tool": "validate_configuration", "args": {"product_id": "business_card", "quantity": 500, "finish": "foil", "delivery": "standard"}}
+      ],
+      "reply": "No. {{validate_configuration.issues.0.message}} Your quote {{validate_configuration.active_quote_id}} (500 matte, {{issue_quote.quote.total_display}}) is unchanged and still open. Reply 'confirm' to order it, or pick another finish."
+    },
+    {
+      "user": "Okay, matte it is. Yes, confirm the order.",
+      "steps": [
+        {"tool": "create_order", "args": {"quote_id": "{{validate_configuration.active_quote_id}}", "idempotency_key": "demo-order-key-0001", "confirmation_message_id": "{{user_event_id}}"}}
+      ],
+      "reply": "Order {{create_order.order.id}} placed (simulated) for quote {{create_order.order.quote_id}}: {{create_order.quote.summary}}, total {{create_order.order.total_display}}."
+    },
+    {
+      "user": "Yes, confirm! Go ahead.",
+      "steps": [
+        {"tool": "create_order", "args": {"quote_id": "{{create_order.order.quote_id}}", "idempotency_key": "demo-order-key-0001", "confirmation_message_id": "{{user_event_id}}"}}
+      ],
+      "reply": "That order already exists: {{create_order.order.id}} ({{create_order.order.total_display}}). I did not create a second one."
+    }
+  ]
+}

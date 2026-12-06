@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Print shop chat (simulated)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root{--bg:#f6f6f4;--card:#fff;--ink:#1d1d1b;--mut:#6b6b66;--line:#e2e2dd;--acc:#1f5eff;--ok:#0a7d33;--bad:#b3261e}
+  [hidden]{display:none!important} *{box-sizing:border-box} body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+  header{padding:10px 16px;border-bottom:1px solid var(--line);background:var(--card);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  header h1{font-size:15px;margin:0 8px 0 0} .tag{font-size:11px;color:var(--mut)}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;padding:16px;max-width:1200px;margin:0 auto}
+  @media(max-width:850px){main{grid-template-columns:1fr}}
+  #log{display:flex;flex-direction:column;gap:8px;min-height:300px}
+  .msg{padding:8px 12px;border-radius:10px;max-width:85%;white-space:pre-wrap}
+  .user{align-self:flex-end;background:var(--acc);color:#fff} .assistant{align-self:flex-start;background:var(--card);border:1px solid var(--line)}
+  .id{font-size:10px;opacity:.6;display:block}
+  details.tool{align-self:stretch;margin-left:24px;background:#fbfbf9;border:1px solid var(--line);border-left:3px solid var(--ok);border-radius:6px;padding:4px 8px;font:12px ui-monospace,monospace}
+  details.tool.bad{border-left-color:var(--bad)} details.tool summary{cursor:pointer}
+  pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-word}
+  aside section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px}
+  aside h2{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin:0 0 6px}
+  .pill{display:inline-block;font-size:11px;padding:1px 7px;border-radius:99px;background:#eee}
+  .pill.active{background:#dff3e5;color:var(--ok)} .pill.ordered{background:#dde7ff;color:var(--acc)} .pill.superseded,.pill.expired{background:#f6dcda;color:var(--bad)}
+  form{display:flex;gap:8px;margin-top:12px} input[type=text]{flex:1;padding:8px;border:1px solid var(--line);border-radius:6px;font:inherit}
+  button,select{padding:7px 12px;border:1px solid var(--line);background:var(--card);border-radius:6px;font:inherit;cursor:pointer}
+  button.primary{background:var(--acc);color:#fff;border-color:var(--acc)} button:disabled{opacity:.5;cursor:default}
+</style></head><body>
+<header><h1>Print shop chat <span class="tag">simulated, no payments</span></h1>
+  <label>Mode <select id="mode"><option value="replay">Replay (no credentials)</option><option value="live">Live model</option></select></label>
+  <button id="new">New session</button><span id="cfg" class="tag"></span></header>
+<main>
+  <div><div id="log"></div>
+    <form id="chat" hidden><input type="text" id="text" placeholder="Type a message…" autocomplete="off"><button class="primary">Send</button></form>
+    <div id="replayctl" style="margin-top:12px;display:flex;gap:8px;align-items:center">
+      <button class="primary" id="next">Play next turn</button><button id="all">Play all</button><span id="prog" class="tag"></span></div>
+  </div>
+  <aside><section><h2>Session</h2><div id="state"></div></section>
+    <section><h2>Quotes (backend)</h2><div id="quotes"></div></section>
+    <section><h2>Orders (backend)</h2><div id="orders"></div></section></aside>
+</main>
+<script>
+let sid=null, mode='replay', total=0;
+const $=id=>document.getElementById(id);
+const el=(t,c,txt)=>{const e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e};
+async function api(path,method='GET',body){
+  const r=await fetch(path,{method,headers:{'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
+  if(!r.ok){alert((await r.json()).detail||r.statusText);throw new Error(r.status)} return r.json()}
+async function start(){
+  mode=$('mode').value;sid=(await api('/api/sessions','POST',{mode})).session_id;
+  $('chat').hidden=mode!=='live';$('replayctl').hidden=mode!=='replay';render(await api('/api/sessions/'+sid))}
+function render(v){
+  total=v.replay_total;const log=$('log');log.replaceChildren();
+  for(const e of v.events){
+    if(e.kind==='tool_call'){
+      const d=el('details','tool'+(e.ok?'':' bad'));d.open=true;
+      d.append(el('summary','',`${e.ok?'✓':'✗'} ${e.name}(${Object.entries(e.args||{}).map(([k,x])=>k+'='+JSON.stringify(x)).join(', ')})`));
+      d.append(el('pre','',JSON.stringify(e.result,null,2)));d.open=false;log.append(d);
+    }else{const m=el('div','msg '+e.kind);m.append(el('span','id','message_id '+e.id));m.append(document.createTextNode(e.text));log.append(m)}}
+  $('state').textContent=`id ${v.id} · mode ${v.mode} · state ${v.state}`;
+  const q=$('quotes');q.replaceChildren();
+  for(const x of v.quotes){const d=el('div');d.append(el('b','',x.id+' '),el('span','pill '+x.status,x.status));
+    d.append(el('div','tag',`${x.summary} → ${x.total_display}`+(x.status_reason?` (${x.status_reason})`:'')));q.append(d)}
+  if(!v.quotes.length)q.textContent='none';
+  const o=$('orders');o.replaceChildren();
+  for(const x of v.orders){const d=el('div');d.append(el('b','',x.id),el('span','tag',` for ${x.quote_id} · ${x.total_display}`));o.append(d)}
+  if(!v.orders.length)o.textContent='none';
+  $('prog').textContent=mode==='replay'?`turn ${v.replay_cursor}/${total}`:'';
+  $('next').disabled=$('all').disabled=v.replay_cursor>=total;
+  log.lastElementChild?.scrollIntoView({block:'end'})}
+$('new').onclick=start;
+$('next').onclick=async()=>render(await api(`/api/sessions/${sid}/replay/next`,'POST'));
+$('all').onclick=async()=>{let v;for(let i=0;i<total;i++)v=await api(`/api/sessions/${sid}/replay/next`,'POST').catch(()=>null);if(v)render(v);else render(await api('/api/sessions/'+sid))};
+$('chat').onsubmit=async ev=>{ev.preventDefault();const t=$('text').value.trim();if(!t)return;$('text').value='';
+  render(await api(`/api/sessions/${sid}/messages`,'POST',{text:t}))};
+$('mode').onchange=start;
+api('/api/config').then(c=>{$('cfg').textContent=c.live_available?`live model: ${c.model}`:'live mode unavailable (no credentials/SDK)';start()});
+</script></body></html>
